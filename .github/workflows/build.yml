@@ -1,9 +1,6 @@
 name: Build SSUM iPod Player APK
 
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
+on: [push, workflow_dispatch]
 
 jobs:
   build-apk:
@@ -48,13 +45,16 @@ jobs:
           mkdir -p app
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             TRIMMED=$(printf '%s' "$GOOGLE_SERVICES_JSON" | sed 's/^[[:space:]]*//')
-            if [ "${TRIMMED#\{}" != "$TRIMMED" ]; then
-              echo "Writing raw JSON from GOOGLE_SERVICES_JSON secret..."
-              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-            else
-              echo "Decoding Base64 GOOGLE_SERVICES_JSON secret..."
-              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 --decode > app/google-services.json
-            fi
+            case "$TRIMMED" in
+              \{*)
+                echo "Writing raw JSON from GOOGLE_SERVICES_JSON secret..."
+                printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+                ;;
+              *)
+                echo "Decoding Base64 GOOGLE_SERVICES_JSON secret..."
+                printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 --decode > app/google-services.json
+                ;;
+            esac
           elif [ ! -f "app/google-services.json" ]; then
             echo "ERROR: GOOGLE_SERVICES_JSON GitHub secret is not set and app/google-services.json is missing."
             exit 1
@@ -96,4 +96,3 @@ jobs:
             app/build/outputs/apk/debug/app-debug.apk
             release-output/SSUM-iPod-Player-v1.0.apk
           retention-days: 30
-
