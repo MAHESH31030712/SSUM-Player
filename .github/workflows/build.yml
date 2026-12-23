@@ -13,56 +13,92 @@ jobs:
       - name: Extract SSUM-iPod-Player.zip if uploaded as ZIP
         run: |
           if [ ! -f "settings.gradle.kts" ]; then
-            ZIP_FILE=""
+            echo "Files in repository root:"
+            ls -la
+            CANDIDATES=""
             if [ -f "SSUM-iPod-Player.zip" ]; then
-              ZIP_FILE="SSUM-iPod-Player.zip"
-            else
-              ZIP_FILE=$(ls *.zip 2>/dev/null | head -n 1 || true)
+              CANDIDATES="SSUM-iPod-Player.zip"
             fi
-            if [ -n "$ZIP_FILE" ]; then
-              echo "Extracting $ZIP_FILE ..."
-              unzip -oq "$ZIP_FILE" -d ./extracted_project
+            for z in *.zip; do
+              if [ -f "$z" ] && [ "$z" != "SSUM-iPod-Player.zip" ]; then
+                CANDIDATES="$CANDIDATES $z"
+              fi
+            done
+            for ZIP_FILE in $CANDIDATES; do
+              echo "Checking $ZIP_FILE ..."
+              rm -rf ./extracted_project
+              mkdir -p ./extracted_project
+              unzip -oq "$ZIP_FILE" -d ./extracted_project || true
               if [ -f "./extracted_project/settings.gradle.kts" ]; then
+                echo "Found settings.gradle.kts in $ZIP_FILE"
                 cp -rf ./extracted_project/. .
+                rm -rf ./extracted_project
+                break
               else
-                SUBDIR=$(find ./extracted_project -maxdepth 2 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1)
+                SUBDIR=$(find ./extracted_project -maxdepth 3 -name "settings.gradle.kts" -exec dirname {} \; | head -n 1 || true)
                 if [ -n "$SUBDIR" ]; then
+                  echo "Found settings.gradle.kts in $ZIP_FILE ($SUBDIR)"
                   cp -rf "$SUBDIR"/. .
+                  rm -rf ./extracted_project
+                  break
                 fi
               fi
               rm -rf ./extracted_project
-            fi
+            done
           fi
           if [ ! -f "settings.gradle.kts" ]; then
-            echo "ERROR: settings.gradle.kts not found. Upload SSUM-iPod-Player.zip or unzipped project files to your repo root."
+            echo "ERROR: settings.gradle.kts not found. Upload SSUM-iPod-Player.zip (or unzipped project files) to the root of your repository."
             exit 1
           fi
+          echo "Project files ready:"
+          ls -la app/src/main/java/com/example/ipoddual/
 
       - name: Decode GOOGLE_SERVICES_JSON into app/google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           mkdir -p app
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            TRIMMED=$(printf '%s' "$GOOGLE_SERVICES_JSON" | sed 's/^[[:space:]]*//')
-            case "$TRIMMED" in
-              \{*)
-                echo "Writing raw JSON from GOOGLE_SERVICES_JSON secret..."
-                printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-                ;;
-              *)
-                echo "Decoding Base64 GOOGLE_SERVICES_JSON secret..."
-                printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 --decode > app/google-services.json
-                ;;
-            esac
-          elif [ ! -f "app/google-services.json" ]; then
-            echo "ERROR: GOOGLE_SERVICES_JSON GitHub secret is not set and app/google-services.json is missing."
-            exit 1
-          fi
-          if [ ! -s "app/google-services.json" ]; then
-            echo "ERROR: app/google-services.json is empty."
-            exit 1
-          fi
+          python3 - <<'PYEOF'
+          import base64, json, os, sys
+
+          raw = os.environ.get("GOOGLE_SERVICES_JSON", "")
+          target = "app/google-services.json"
+
+          if not raw.strip():
+              if os.path.isfile(target) and os.path.getsize(target) > 0:
+                  print("Using existing app/google-services.json from repository.")
+                  sys.exit(0)
+              print("ERROR: GitHub secret GOOGLE_SERVICES_JSON is empty or missing.")
+              print("Fix: Repo Settings -> Secrets and variables -> Actions -> New repository secret named GOOGLE_SERVICES_JSON.")
+              sys.exit(1)
+
+          cleaned = raw.lstrip("\ufeff").strip()
+          if cleaned.startswith("{"):
+              content = cleaned
+              print("Detected raw JSON in GOOGLE_SERVICES_JSON secret.")
+          else:
+              b64 = "".join(cleaned.split())
+              try:
+                  content = base64.b64decode(b64, validate=True).decode("utf-8-sig").strip()
+                  print("Decoded Base64 GOOGLE_SERVICES_JSON secret.")
+              except Exception as exc:
+                  print(f"ERROR: GOOGLE_SERVICES_JSON is neither valid raw JSON nor valid Base64: {exc}")
+                  sys.exit(1)
+
+          try:
+              data = json.loads(content)
+          except Exception as exc:
+              print(f"ERROR: Decoded google-services.json is not valid JSON: {exc}")
+              sys.exit(1)
+
+          if "project_info" not in data or "client" not in data:
+              print("ERROR: google-services.json is missing project_info or client keys. Download it again from Firebase Console.")
+              sys.exit(1)
+
+          with open(target, "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+          print(f"Validated and wrote {target} successfully.")
+          PYEOF
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
