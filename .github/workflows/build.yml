@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract SSUM-iPod-Player-v9.zip if uploaded as ZIP
+      - name: Extract SSUM-iPod-Player-v10.zip if uploaded as ZIP
         run: |
           if [ ! -f "settings.gradle.kts" ]; then
             echo "Files in repository root:"
@@ -41,7 +41,7 @@ jobs:
             done < <(find . -maxdepth 1 -type f -name '*.zip' -print0)
           fi
           if [ ! -f "settings.gradle.kts" ]; then
-            echo "ERROR: settings.gradle.kts not found. Upload SSUM-iPod-Player-v9.zip (or unzipped project files) to the root of your repository."
+            echo "ERROR: settings.gradle.kts not found. Upload SSUM-iPod-Player-v10.zip (or unzipped project files) to the root of your repository."
             exit 1
           fi
 
@@ -67,17 +67,19 @@ jobs:
       - name: Prepare Versioned APK
         run: |
           mkdir -p release-output
-          APK_NAME="SSUM-iPod-Player-v1.9.${GITHUB_RUN_NUMBER}.apk"
+          APK_NAME="SSUM-iPod-Player-v1.10.${GITHUB_RUN_NUMBER}.apk"
           cp app/build/outputs/apk/release/app-release.apk "release-output/${APK_NAME}"
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
-          echo "RELEASE_TAG=v1.9.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=v1.10.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
       - name: Publish GitHub Release for In-App Auto-Updater
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${RELEASE_TAG}" "release-output/${APK_NAME}"             --title "SSUM iPod Player ${RELEASE_TAG}"             --notes "Automated signed updatable build ${RELEASE_TAG}. Installs directly over v1.9+ without uninstalling."
+          gh release create "${RELEASE_TAG}" "release-output/${APK_NAME}" \
+            --title "SSUM iPod Player ${RELEASE_TAG}" \
+            --notes "SSUM iPod Player ${RELEASE_TAG} — Added Albums & Folders browsing across PLAY, LISTEN, and MY SONGS (Solo). Updates directly over v1.9+ without uninstalling."
 
       - name: Upload SSUM iPod Player APK Artifact
         uses: actions/upload-artifact@v4
